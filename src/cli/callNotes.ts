@@ -99,11 +99,17 @@ export function callMarkdownToHtml(markdown: string): string {
 
 // Recent picks come first, then the other projects by title. The picker
 // returns a label, so labels must be unique: duplicate titles get their ID,
-// and if that still collides with another title, every label does.
+// and if that still collides with another title, every label does. Titles
+// are trimmed first, so "Alpha" and "Alpha " count as duplicates rather than
+// as two labels a dialog would show the same.
 export function buildPickerItems(
-  projects: PickerProject[],
+  rawProjects: PickerProject[],
   recentIds: string[]
 ): Array<{ id: string; label: string }> {
+  const projects = rawProjects.map((project) => ({
+    ...project,
+    title: project.title.trim(),
+  }))
   const counts = new Map<string, number>()
   for (const project of projects) {
     counts.set(project.title, (counts.get(project.title) ?? 0) + 1)
@@ -207,7 +213,8 @@ export const chooseFromListMacOs: ChooseFromList = (items, options) => {
           reject(new CliError(`The project picker failed: ${error.message}`))
           return
         }
-        const picked = String(stdout).trim()
+        // Only the line break osascript adds; labels have no outer spaces.
+        const picked = String(stdout).replace(/\r?\n$/, "")
         resolve(picked || null)
       }
     )

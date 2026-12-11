@@ -53,6 +53,20 @@ describe("call notes parsing", () => {
     assert.equal(callMarkdownToHtml("keep snake_case_names"), "<p>keep snake_case_names</p>")
   })
 
+  it("treats titles that differ only by outer spaces as duplicates", () => {
+    const items = buildPickerItems(
+      [
+        { id: "p1", title: "Alpha" },
+        { id: "p2", title: "Alpha " },
+      ],
+      []
+    )
+    assert.deepEqual(
+      items.map((item) => item.label),
+      ["Alpha (p1)", "Alpha (p2)"]
+    )
+  })
+
   it("keeps labels unique when a title looks like a generated label", () => {
     const items = buildPickerItems(
       [
