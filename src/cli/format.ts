@@ -9,6 +9,7 @@ type CommandKind =
   | "comments-list"
   | "help"
   | "note-deleted"
+  | "note-imported"
   | "note-detail"
   | "note-folder-deleted"
   | "note-folder-detail"
@@ -175,6 +176,9 @@ export function renderHelpText(): string {
     `  ${CLI_PRIMARY_COMMAND} notes update <projectId> <noteId> [--title "..."] [--content "<p>...</p>"]`,
     `  ${CLI_PRIMARY_COMMAND} notes update <projectId> <noteId> [--folder-id <id> | --clear-folder] [--pinned | --no-pinned]`,
     `  ${CLI_PRIMARY_COMMAND} notes delete <projectId> <noteId>`,
+    `  ${CLI_PRIMARY_COMMAND} notes import-call [projectId|projectUrl] [--choices <id,id>] [--file transcript.md] [--folder "Calls"] [--title "..."]`,
+    "    Reads a call transcript (Markdown, or JSON with a markdown field) from stdin or --file.",
+    "    Without a project, macOS shows a picker with recent projects first; --choices limits it. --folder \"\" saves outside a folder.",
     "",
     "Global options:",
     "  --url, --token, --method, --config, --json, --help",
@@ -541,6 +545,20 @@ export function renderCommandResponse(
       return renderCommentDetail(response.data)
     case "note-detail":
       return renderNoteDetail(response.data)
+    case "note-imported": {
+      // The last line is what a caller (a call recorder's notification)
+      // shows, so it says where the note went.
+      if (response.data.skipped) {
+        return "Skipped: no project chosen."
+      }
+      const where = [response.data.projectTitle, response.data.folder]
+        .filter(Boolean)
+        .join(" / ")
+      return [
+        String(response.data.url),
+        where ? `Call notes saved to ${where}.` : "Call notes saved.",
+      ].join("\n")
+    }
     case "note-deleted":
       return renderKeyValueLines([
         ["Status", "deleted"],

@@ -135,6 +135,28 @@ Deleting a note folder detaches any notes currently in it rather than
 deleting them. Attach a note to a folder with
 `fbh notes update <projectId> <noteId> --folder-id <folderId>`.
 
+Call transcripts:
+
+```bash
+fbh notes import-call --file transcript.md
+fbh notes import-call <projectId|projectUrl> --folder "Client calls" < transcript.md
+```
+
+`import-call` reads a call transcript as Markdown, or as JSON with a
+`markdown` field, from stdin or `--file`. It creates a note titled after the
+transcript's first heading, in a "Calls" folder it creates when missing
+(`--folder ""` saves outside any folder). Without a project, macOS shows a
+project picker with your recent choices first; `--choices <id,id>` limits it
+to those projects. Cancelling saves nothing. It
+prints the note's URL, then where it was saved.
+
+It works as [DicTray](https://github.com/okzea/dictray)'s after-save command
+for call notes, in DicTray's `dictation-tray-settings.json`:
+
+```json
+{ "callNotes": { "afterSave": ["fbh", "notes", "import-call"] } }
+```
+
 ## Config
 
 By default the CLI stores config at:
