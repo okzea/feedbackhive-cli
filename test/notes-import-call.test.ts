@@ -200,6 +200,17 @@ describe("fbh notes import-call", () => {
     }
   })
 
+  it("limits the picker to --choices, archived or not", async () => {
+    const result = await importCall(["--choices", "p_old,p_b"], { pick: "Old" })
+    try {
+      assert.equal(result.exitCode, 0, result.errors.join("\n"))
+      assert.deepEqual(result.pickerCalls[0].items, ["Beta", "Old"])
+      assert.equal(result.calls.at(-1)?.arguments.projectId, "p_old")
+    } finally {
+      await rm(result.dir, { recursive: true, force: true })
+    }
+  })
+
   it("creates nothing when the picker is cancelled", async () => {
     const result = await importCall([], { pick: null })
     try {

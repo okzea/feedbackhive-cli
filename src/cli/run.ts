@@ -179,7 +179,7 @@ const COMMAND_VALIDATION_SPECS: Record<
       positionalFlagNames: ["project-id", "note-id"],
     },
     "import-call": {
-      allowedFlags: new Set(["file", "folder", "project-id", "title"]),
+      allowedFlags: new Set(["choices", "file", "folder", "project-id", "title"]),
       maxPositionals: 1,
       positionalFlagNames: ["project-id"],
     },
@@ -1340,11 +1340,19 @@ async function executeImportCallCommand(
       "list_projects",
       ListProjectsSchema.parse({ limit: 100 })
     )
+    // --choices limits the picker to these project IDs, in any order.
+    const choices = new Set(getStringListFlag(parsed.flags, "choices") ?? [])
     const projects: PickerProject[] = (listed.projects ?? [])
-      .filter((project) => project.status !== "archived")
+      .filter((project) =>
+        choices.size ? choices.has(String(project.id)) : project.status !== "archived"
+      )
       .map((project) => ({ id: String(project.id), title: String(project.title ?? "") }))
     if (!projects.length) {
-      throw new CliError("No project to save the call to.")
+      throw new CliError(
+        choices.size
+          ? "None of the --choices projects were found."
+          : "No project to save the call to."
+      )
     }
     const items = buildPickerItems(projects, await readRecentProjectIds(recentPath))
     const choose = options.chooseFromList ?? chooseFromListMacOs

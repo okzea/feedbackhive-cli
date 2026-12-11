@@ -146,7 +146,8 @@ fbh notes import-call <projectId|projectUrl> --folder "Client calls" < transcrip
 `markdown` field, from stdin or `--file`. It creates a note titled after the
 transcript's first heading, in a "Calls" folder it creates when missing
 (`--folder ""` saves outside any folder). Without a project, macOS shows a
-project picker with your recent choices first; cancelling saves nothing. It
+project picker with your recent choices first; `--choices <id,id>` limits it
+to those projects. Cancelling saves nothing. It
 prints the note's URL, then where it was saved.
 
 It works as [DicTray](https://github.com/okzea/dictray)'s after-save command
