@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises"
+
+
 import {
   CreateCommentSchema,
   CreateNoteFolderSchema,
@@ -46,6 +49,18 @@ import {
   type PromptHandler,
   resolveRequestedLoginMethod,
 } from "./login"
+import {
+  buildPickerItems,
+  callMarkdownToHtml,
+  chooseFromListMacOs,
+  type ChooseFromList,
+  DEFAULT_CALL_NOTES_FOLDER,
+  parseCallInput,
+  type PickerProject,
+  readRecentProjectIds,
+  recentProjectsPath,
+  rememberRecentProject,
+} from "./callNotes"
 import { callMcpTool } from "./mcpClient"
 import {
   getBooleanFlag,
@@ -69,6 +84,7 @@ type OutputKind =
   | "comments-list"
   | "help"
   | "note-deleted"
+  | "note-imported"
   | "note-detail"
   | "note-folder-deleted"
   | "note-folder-detail"
@@ -97,6 +113,7 @@ type CommandValidationSpec = {
 }
 
 type RunCliOptions = {
+  chooseFromList?: ChooseFromList
   env?: EnvLike
   fetchImpl?: typeof fetch
   input?: NodeJS.ReadableStream
@@ -160,6 +177,11 @@ const COMMAND_VALIDATION_SPECS: Record<
       allowedFlags: new Set(["note-id", "project-id"]),
       maxPositionals: 2,
       positionalFlagNames: ["project-id", "note-id"],
+    },
+    "import-call": {
+      allowedFlags: new Set(["file", "folder", "project-id", "title"]),
+      maxPositionals: 1,
+      positionalFlagNames: ["project-id"],
     },
     get: {
       allowedFlags: new Set(["note-id", "project-id"]),
@@ -1274,8 +1296,116 @@ async function executeNotesCommand(
     }
     default:
       throw new CliError(
-        "Unknown notes command. Use list, get, create, update, or delete."
+        "Unknown notes command. Use list, get, create, update, delete, or import-call."
       )
+  }
+}
+
+async function readStream(input: NodeJS.ReadableStream): Promise<string> {
+  let text = ""
+  for await (const chunk of input) {
+    text += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+  }
+  return text
+}
+
+async function executeImportCallCommand(
+  parsed: ParsedCliArgs,
+  config: ResolvedCliConfig,
+  options: RunCliOptions
+): Promise<CommandResponse> {
+  const auth = requireAuthConfig(config)
+  const fetchImpl = options.fetchImpl
+  const call = <T>(tool: Parameters<typeof callMcpTool>[0]["tool"], args: Record<string, unknown>) =>
+    callMcpTool<T>({ arguments: args, baseUrl: auth.url, fetchImpl, token: auth.token, tool })
+
+  const file = getStringFlag(parsed.flags, "file")
+  const input = options.input ?? process.stdin
+  if (!file && "isTTY" in input && (input as { isTTY?: boolean }).isTTY) {
+    throw new CliError(
+      "Pipe the call transcript (Markdown or JSON) on stdin, or pass --file <path>."
+    )
+  }
+  const raw = file ? await readFile(file, "utf8") : await readStream(input)
+  const callInput = parseCallInput(raw)
+
+  const recentPath = recentProjectsPath(config.configPath)
+  const projectArg = getStringFlag(parsed.flags, "project-id") ?? parsed.positionals[0]
+  let projectId: string
+  let projectTitle: string | undefined
+  if (projectArg) {
+    projectId = isProjectUrl(projectArg) ? parseProjectUrl(projectArg).projectId : projectArg
+  } else {
+    const listed = await call<{ projects?: Array<Record<string, unknown>> }>(
+      "list_projects",
+      ListProjectsSchema.parse({ limit: 100 })
+    )
+    const projects: PickerProject[] = (listed.projects ?? [])
+      .filter((project) => project.status !== "archived")
+      .map((project) => ({ id: String(project.id), title: String(project.title ?? "") }))
+    if (!projects.length) {
+      throw new CliError("No project to save the call to.")
+    }
+    const items = buildPickerItems(projects, await readRecentProjectIds(recentPath))
+    const choose = options.chooseFromList ?? chooseFromListMacOs
+    const picked = await choose(
+      items.map((item) => item.label),
+      { defaultItem: items[0]?.label, prompt: "Save this call to:", title: callInput.title }
+    )
+    const match = items.find((item) => item.label === picked)
+    if (!match) {
+      return { kind: "note-imported", data: { skipped: true } }
+    }
+    projectId = match.id
+    projectTitle = projects.find((project) => project.id === match.id)?.title
+  }
+
+  const folderName = getStringFlag(parsed.flags, "folder") ?? DEFAULT_CALL_NOTES_FOLDER
+  let folderId: string | undefined
+  if (folderName) {
+    const folders = await call<{ noteFolders?: Array<{ id: string; name: string }> }>(
+      "list_note_folders",
+      ListNoteFoldersSchema.parse({ projectId })
+    )
+    folderId = folders.noteFolders?.find(
+      (folder) => folder.name.trim().toLowerCase() === folderName.trim().toLowerCase()
+    )?.id
+    if (!folderId) {
+      const created = await call<{ noteFolder?: { id: string }; folder?: { id: string } }>(
+        "create_note_folder",
+        CreateNoteFolderSchema.parse({ name: folderName, projectId })
+      )
+      folderId = created.noteFolder?.id ?? created.folder?.id
+    }
+  }
+
+  const result = await call<{ note?: { id: string } }>(
+    "create_note",
+    CreateNoteSchema.parse(
+      cleanObject({
+        content: callMarkdownToHtml(callInput.markdown),
+        folderId,
+        projectId,
+        title: getStringFlag(parsed.flags, "title") ?? callInput.title,
+      })
+    )
+  )
+  const noteId = result.note?.id
+  if (!noteId) {
+    throw new CliError("FeedbackHive did not return the created note.")
+  }
+  await rememberRecentProject(recentPath, projectId).catch(() => undefined)
+
+  return {
+    kind: "note-imported",
+    data: {
+      folder: folderName || null,
+      noteId,
+      projectId,
+      projectTitle: projectTitle ?? null,
+      skipped: false,
+      url: `${auth.url.replace(/\/+$/, "")}/en/projects/${encodeURIComponent(projectId)}#notes/${encodeURIComponent(noteId)}`,
+    },
   }
 }
 
@@ -1447,7 +1577,9 @@ export async function runCli(
     const response =
       parsed.group === "auth" && parsed.action
         ? await executeAuthCommand(parsed, config, options.fetchImpl, options)
-        : await executeCommand(parsed, config, options.fetchImpl)
+        : parsed.group === "notes" && parsed.action === "import-call" && !parsed.helpRequested
+          ? await executeImportCallCommand(parsed, config, options)
+          : await executeCommand(parsed, config, options.fetchImpl)
 
     stdout(
       jsonOutput && response.kind !== "help"
