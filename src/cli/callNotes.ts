@@ -97,8 +97,9 @@ export function callMarkdownToHtml(markdown: string): string {
   return html.join("")
 }
 
-// Recent picks come first, then the other projects by title. Duplicate
-// titles get their ID so the choice maps back to one project.
+// Recent picks come first, then the other projects by title. The picker
+// returns a label, so labels must be unique: duplicate titles get their ID,
+// and if that still collides with another title, every label does.
 export function buildPickerItems(
   projects: PickerProject[],
   recentIds: string[]
@@ -121,9 +122,12 @@ export function buildPickerItems(
     .filter((project) => !recentSet.has(project.id))
     .sort((a, b) => a.title.localeCompare(b.title))
 
-  return [...recent, ...rest].map((project) => ({
+  const ordered = [...recent, ...rest]
+  const labels = ordered.map(label)
+  const unique = new Set(labels).size === labels.length
+  return ordered.map((project, index) => ({
     id: project.id,
-    label: label(project),
+    label: unique ? labels[index] : `${project.title} (${project.id})`,
   }))
 }
 

@@ -1302,11 +1302,12 @@ async function executeNotesCommand(
 }
 
 async function readStream(input: NodeJS.ReadableStream): Promise<string> {
-  let text = ""
+  // Decode once at the end so a character split across chunks survives.
+  const chunks: Buffer[] = []
   for await (const chunk of input) {
-    text += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+    chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : Buffer.from(chunk))
   }
-  return text
+  return Buffer.concat(chunks).toString("utf8")
 }
 
 async function executeImportCallCommand(

@@ -53,6 +53,20 @@ describe("call notes parsing", () => {
     assert.equal(callMarkdownToHtml("keep snake_case_names"), "<p>keep snake_case_names</p>")
   })
 
+  it("keeps labels unique when a title looks like a generated label", () => {
+    const items = buildPickerItems(
+      [
+        { id: "p1", title: "Same" },
+        { id: "p2", title: "Same" },
+        { id: "p3", title: "Same (p1)" },
+      ],
+      []
+    )
+    const labels = items.map((item) => item.label)
+    assert.equal(new Set(labels).size, labels.length)
+    assert.equal(items.find((item) => item.label === "Same (p1)")?.id, "p1")
+  })
+
   it("lists recent projects first and disambiguates duplicate titles", () => {
     const items = buildPickerItems(
       [
@@ -133,6 +147,39 @@ async function importCall(
 }
 
 describe("fbh notes import-call", () => {
+  it("decodes a character split across stdin chunks", async () => {
+    const bytes = Buffer.from(JSON.stringify({ markdown: "# Café call\n\nRésumé" }))
+    const split = bytes.indexOf(0xc3) + 1
+    const dir = await mkdtemp(path.join(os.tmpdir(), "fbh-import-call-"))
+    let created: Record<string, unknown> | undefined
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      const params = JSON.parse(String(init.body)).params
+      if (params.name === "create_note") created = params.arguments
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { content: [{ type: "text", text: JSON.stringify({ note: { id: "n" } }) }] },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      )
+    }) as typeof fetch
+    try {
+      const code = await runCli(["notes", "import-call", "p_x", "--folder", ""], {
+        env: { FBH_CONFIG: path.join(dir, "config.json"), FBH_TOKEN: "fhp_test", FBH_URL: "https://feedbackhive.test" },
+        fetchImpl,
+        input: Readable.from([bytes.subarray(0, split), bytes.subarray(split)]),
+        stderr: () => undefined,
+        stdout: () => undefined,
+      })
+      assert.equal(code, 0)
+      assert.equal(created?.title, "Café call")
+      assert.equal(created?.content, "<p>Résumé</p>")
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it("picks a project, creates the Calls folder and the note", async () => {
     const result = await importCall([])
     try {
