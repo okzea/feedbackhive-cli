@@ -147,7 +147,9 @@ fbh notes import-call <projectId|projectUrl> --folder "Client calls" < transcrip
 transcript's first heading, in a "Calls" folder it creates when missing
 (`--folder ""` saves outside any folder). Without a project, macOS shows a
 project picker with your recent choices first; `--choices <id,id>` limits it
-to those projects. Cancelling saves nothing. It
+to those projects. **Don't post, keep on this Mac** posts nothing and shows
+the transcript in Finder when the input has a `transcriptPath`; cancelling
+also posts nothing. It
 prints the note's URL, then where it was saved.
 
 It works as [DicTray](https://github.com/okzea/dictray)'s after-save command
