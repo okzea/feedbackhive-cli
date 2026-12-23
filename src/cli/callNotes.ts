@@ -11,11 +11,16 @@ import { CliError } from "./errors"
 export const DEFAULT_CALL_NOTES_FOLDER = "Calls"
 const MAX_NOTE_TITLE_LENGTH = 200
 const MAX_RECENT_PROJECTS = 5
+export const KEEP_LOCAL_LABEL = "Don't post, keep on this Mac"
 
 export type CallInput = {
   markdown: string
   title: string
+  // Where the recorder saved the transcript, when it says so.
+  transcriptPath?: string
 }
+
+export type RevealFile = (filePath: string) => Promise<void>
 
 export type PickerProject = {
   id: string
@@ -34,6 +39,7 @@ export function parseCallInput(raw: string): CallInput {
   }
 
   let markdown = text
+  let transcriptPath: string | undefined
   if (text.startsWith("{")) {
     let payload: Record<string, unknown>
     try {
@@ -45,9 +51,16 @@ export function parseCallInput(raw: string): CallInput {
       throw new CliError("The call JSON has no markdown field.")
     }
     markdown = payload.markdown.trim()
+    if (typeof payload.transcriptPath === "string" && payload.transcriptPath) {
+      transcriptPath = payload.transcriptPath
+    }
   }
 
-  return { markdown, title: titleFromMarkdown(markdown) }
+  return {
+    markdown,
+    title: titleFromMarkdown(markdown),
+    ...(transcriptPath ? { transcriptPath } : {}),
+  }
 }
 
 export function titleFromMarkdown(markdown: string): string {
@@ -187,6 +200,15 @@ on run argv
   return item 1 of picked
 end run
 `
+
+// Reveals rather than opens: the path comes from the input, and revealing
+// never runs anything.
+export const revealFileMacOs: RevealFile = (filePath) =>
+  new Promise((resolve, reject) => {
+    execFile("/usr/bin/open", ["-R", filePath], (error) =>
+      error ? reject(error) : resolve()
+    )
+  })
 
 export const chooseFromListMacOs: ChooseFromList = (items, options) => {
   if (process.platform !== "darwin") {

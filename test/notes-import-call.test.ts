@@ -8,6 +8,7 @@ import { describe, it } from "node:test"
 import {
   buildPickerItems,
   callMarkdownToHtml,
+  KEEP_LOCAL_LABEL,
   parseCallInput,
 } from "../src/cli/callNotes"
 import { runCli } from "../src/cli/run"
@@ -105,6 +106,7 @@ async function importCall(
   {
     folders = [] as Array<{ id: string; name: string }>,
     pick = "Beta" as string | null,
+    revealFails = false,
   } = {}
 ) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "fbh-import-call-"))
@@ -138,6 +140,7 @@ async function importCall(
   }) as typeof fetch
   const out: string[] = []
   const errors: string[] = []
+  const revealed: string[] = []
 
   const run = () =>
     runCli(["notes", "import-call", ...argv], {
@@ -151,13 +154,23 @@ async function importCall(
         FBH_URL: "https://feedbackhive.test/",
       },
       fetchImpl,
-      input: Readable.from([JSON.stringify({ version: 1, markdown: TRANSCRIPT })]),
+      input: Readable.from([
+        JSON.stringify({
+          version: 1,
+          markdown: TRANSCRIPT,
+          transcriptPath: "/calls/one/transcript.md",
+        }),
+      ]),
+      revealFile: async (filePath) => {
+        revealed.push(filePath)
+        if (revealFails) throw new Error("no Finder")
+      },
       stderr: (message) => errors.push(message),
       stdout: (message) => out.push(message),
     })
 
   const exitCode = await run()
-  return { calls, dir, errors, exitCode, out, pickerCalls, run }
+  return { calls, dir, errors, exitCode, out, pickerCalls, revealed, run }
 }
 
 describe("fbh notes import-call", () => {
@@ -199,7 +212,7 @@ describe("fbh notes import-call", () => {
     try {
       assert.equal(result.exitCode, 0, result.errors.join("\n"))
       assert.deepEqual(result.pickerCalls[0], {
-        items: ["Alpha", "Beta"],
+        items: ["Alpha", "Beta", KEEP_LOCAL_LABEL],
         defaultItem: "Alpha",
       })
       assert.deepEqual(
@@ -222,7 +235,7 @@ describe("fbh notes import-call", () => {
       )
       assert.deepEqual(recent.recentProjectIds, ["p_b"])
       await result.run()
-      assert.deepEqual(result.pickerCalls[1].items, ["Beta", "Alpha"])
+      assert.deepEqual(result.pickerCalls[1].items, ["Beta", "Alpha", KEEP_LOCAL_LABEL])
     } finally {
       await rm(result.dir, { recursive: true, force: true })
     }
@@ -265,18 +278,33 @@ describe("fbh notes import-call", () => {
     const result = await importCall(["--choices", "p_old,p_b"], { pick: "Old" })
     try {
       assert.equal(result.exitCode, 0, result.errors.join("\n"))
-      assert.deepEqual(result.pickerCalls[0].items, ["Beta", "Old"])
+      assert.deepEqual(result.pickerCalls[0].items, ["Beta", "Old", KEEP_LOCAL_LABEL])
       assert.equal(result.calls.at(-1)?.arguments.projectId, "p_old")
     } finally {
       await rm(result.dir, { recursive: true, force: true })
     }
   })
 
+  for (const revealFails of [false, true]) {
+    it(`posts nothing when kept on this Mac${revealFails ? ", even if Finder fails" : ""}`, async () => {
+      const result = await importCall([], { pick: KEEP_LOCAL_LABEL, revealFails })
+      try {
+        assert.equal(result.exitCode, 0, result.errors.join("\n"))
+        assert.deepEqual(result.calls.map((call) => call.tool), ["list_projects"])
+        assert.deepEqual(result.revealed, ["/calls/one/transcript.md"])
+        assert.equal(result.out[0], "Not posted. The call notes stay on this Mac.")
+      } finally {
+        await rm(result.dir, { recursive: true, force: true })
+      }
+    })
+  }
+
   it("creates nothing when the picker is cancelled", async () => {
     const result = await importCall([], { pick: null })
     try {
       assert.equal(result.exitCode, 0, result.errors.join("\n"))
       assert.deepEqual(result.calls.map((call) => call.tool), ["list_projects"])
+      assert.deepEqual(result.revealed, [])
       assert.equal(result.out[0], "Skipped: no project chosen.")
     } finally {
       await rm(result.dir, { recursive: true, force: true })

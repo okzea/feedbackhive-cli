@@ -549,7 +549,9 @@ export function renderCommandResponse(
       // The last line is what a caller (a call recorder's notification)
       // shows, so it says where the note went.
       if (response.data.skipped) {
-        return "Skipped: no project chosen."
+        return response.data.keptLocal
+          ? "Not posted. The call notes stay on this Mac."
+          : "Skipped: no project chosen."
       }
       const where = [response.data.projectTitle, response.data.folder]
         .filter(Boolean)

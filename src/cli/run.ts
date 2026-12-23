@@ -53,6 +53,9 @@ import {
   buildPickerItems,
   callMarkdownToHtml,
   chooseFromListMacOs,
+  KEEP_LOCAL_LABEL,
+  revealFileMacOs,
+  type RevealFile,
   type ChooseFromList,
   DEFAULT_CALL_NOTES_FOLDER,
   parseCallInput,
@@ -114,6 +117,7 @@ type CommandValidationSpec = {
 
 type RunCliOptions = {
   chooseFromList?: ChooseFromList
+  revealFile?: RevealFile
   env?: EnvLike
   fetchImpl?: typeof fetch
   input?: NodeJS.ReadableStream
@@ -1358,12 +1362,21 @@ async function executeImportCallCommand(
     const items = buildPickerItems(projects, await readRecentProjectIds(recentPath))
     const choose = options.chooseFromList ?? chooseFromListMacOs
     const picked = await choose(
-      items.map((item) => item.label),
+      [...items.map((item) => item.label), KEEP_LOCAL_LABEL],
       { defaultItem: items[0]?.label, prompt: "Save this call to:", title: callInput.title }
     )
-    const match = items.find((item) => item.label === picked)
+    const keptLocal = picked === KEEP_LOCAL_LABEL
+    // Never post on "don't post", even if a project has that very title.
+    const match = keptLocal
+      ? undefined
+      : items.find((item) => item.label === picked)
     if (!match) {
-      return { kind: "note-imported", data: { skipped: true } }
+      if (keptLocal && callInput.transcriptPath) {
+        // Showing the file is a courtesy: the choice stands without it.
+        const reveal = options.revealFile ?? revealFileMacOs
+        await reveal(callInput.transcriptPath).catch(() => undefined)
+      }
+      return { kind: "note-imported", data: { keptLocal, skipped: true } }
     }
     projectId = match.id
     projectTitle = projects.find((project) => project.id === match.id)?.title
